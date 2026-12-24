@@ -123,11 +123,36 @@ app.get(`/Contact`, (req, res)=>{
     res.render("Contact");
 });
 
+// The contact form accepts one ordinary mailbox, not structured addresses,
+// display names or recipient lists. Bound the input before mail parsing.
+function isContactEmail(value) {
+    if (typeof value !== "string" || value.length > 254 || /\s/.test(value)) {
+        return false;
+    }
+
+    const parts = value.split("@");
+    if (parts.length !== 2) return false;
+    const [local, domain] = parts;
+    if (local.length === 0 || local.length > 64 || domain.length === 0) {
+        return false;
+    }
+
+    return local.split(".").every(atom => /^[A-Za-z0-9!#$%&'*+\-/=?^_`{|}~]+$/.test(atom)) &&
+        domain.split(".").every(label => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label));
+}
+
+function isContactText(value, maximumLength) {
+    return typeof value === "string" && value.length <= maximumLength && value.trim().length > 0;
+}
+
 app.post(`/Contact`, async (req, res)=>{
     if (!transporter) {
         return res.status(503).send("Contact email is not configured.");
     }
-    let {name, email, message} = req.body;
+    const {name, email, message} = req.body || {};
+    if (!isContactText(name, 150) || !isContactEmail(email) || !isContactText(message, 5000)) {
+        return res.status(400).send("Please provide a name, one valid email address and a message within the allowed length.");
+    }
     const mailOptions = {
         from: smtpUser,
         to: smtpTo,

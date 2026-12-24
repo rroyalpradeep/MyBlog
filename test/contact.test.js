@@ -102,3 +102,84 @@ test("delivery failure returns a generic response without logging credential-lik
     assert.equal(await response.text(), "Error sending email.");
     assert.deepEqual(logger.mock.calls.map(call => call.arguments), [["Contact email delivery failed."]]);
 });
+
+test("contact form rejects malformed or multiple reply addresses before SMTP", async t => {
+    const base = await withApp(t, {
+        SMTP_USER: "sender@example.invalid",
+        SMTP_PASS: "synthetic-password-only"
+    }, () => ({ sendMail: async () => assert.fail("Invalid contact must not reach SMTP") }));
+
+    for (const email of [
+        ["visitor@example.invalid", "second@example.invalid"],
+        { address: "visitor@example.invalid" },
+        "visitor@example.invalid, second@example.invalid",
+        "Visitor <visitor@example.invalid>",
+        "visitor@example.invalid\r\n",
+        "not-an-email",
+        "x".repeat(65) + "@example.invalid",
+        ""
+    ]) {
+        const response = await fetch(base + "/Contact", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: "Visitor", email, message: "Test message" })
+        });
+        assert.equal(response.status, 400);
+    }
+
+    const form = new URLSearchParams({
+        name: "Visitor",
+        email: "visitor@example.invalid",
+        message: "Test message"
+    });
+    form.append("email", "second@example.invalid");
+    const duplicate = await fetch(base + "/Contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: form
+    });
+    assert.equal(duplicate.status, 400);
+});
+
+test("contact form rejects missing, non-string, and overlong fields before SMTP", async t => {
+    const base = await withApp(t, {
+        SMTP_USER: "sender@example.invalid",
+        SMTP_PASS: "synthetic-password-only"
+    }, () => ({ sendMail: async () => assert.fail("Invalid contact must not reach SMTP") }));
+
+    for (const fields of [
+        { name: "", message: "Test message" },
+        { name: ["Visitor"], message: "Test message" },
+        { name: "x".repeat(151), message: "Test message" },
+        { name: "Visitor", message: " " },
+        { name: "Visitor", message: { value: "Test message" } },
+        { name: "Visitor", message: "x".repeat(5001) }
+    ]) {
+        const response = await fetch(base + "/Contact", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: "visitor@example.invalid", ...fields })
+        });
+        assert.equal(response.status, 400);
+    }
+});
+
+test("ordinary single-mailbox reply addresses and multiline messages remain supported", async t => {
+    let sent;
+    const base = await withApp(t, {
+        SMTP_USER: "sender@example.invalid",
+        SMTP_PASS: "synthetic-password-only"
+    }, () => ({ sendMail: async mail => { sent = mail; } }));
+    const response = await fetch(base + "/Contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+            name: "Sample Visitor",
+            email: "visitor.name+contact@example.invalid",
+            message: "First line\nSecond line"
+        })
+    });
+    assert.equal(response.status, 200);
+    assert.equal(sent.replyTo, "visitor.name+contact@example.invalid");
+    assert.match(sent.text, /First line\nSecond line/);
+});
