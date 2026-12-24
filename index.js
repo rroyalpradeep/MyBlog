@@ -13,13 +13,16 @@ app.use(express.static(path.join(__dirname, "public")));
 app.use(express.urlencoded({extended:true}));
 app.use(express.json());
 
-const transporter = nodemailer.createTransport({
-    service: "gmail",
-    auth: {
-        user: "yuvi4650@gmail.com",
-        pass: "hsgl fkxv dbkh jhsv",
-    },
-});
+// Email is optional for local browsing; never use embedded credentials.
+const smtpUser = process.env.SMTP_USER;
+const smtpPass = process.env.SMTP_PASS;
+const smtpTo = process.env.SMTP_TO || smtpUser;
+const transporter = smtpUser && smtpPass
+    ? nodemailer.createTransport({
+        service: "gmail",
+        auth: { user: smtpUser, pass: smtpPass },
+    })
+    : null;
 
 let posts = [
     {
@@ -121,10 +124,14 @@ app.get(`/Contact`, (req, res)=>{
 });
 
 app.post(`/Contact`, async (req, res)=>{
+    if (!transporter) {
+        return res.status(503).send("Contact email is not configured.");
+    }
     let {name, email, message} = req.body;
     const mailOptions = {
-        from: email,
-        to: "yuvi4650@gmail.com",
+        from: smtpUser,
+        to: smtpTo,
+        replyTo: email,
         subject: "New Form Submission from MyBlog.",
         text: `Name: ${name}\nEmail: ${email}\nMessage: ${message}`,
     };
@@ -139,7 +146,8 @@ app.post(`/Contact`, async (req, res)=>{
                 </script>
             `);
     } catch (error) {
-        console.error(error);
+        // Do not log SMTP errors that might include credentials.
+        console.error("Contact email delivery failed.");
         res.status(500).send("Error sending email.");
     } 
 });
@@ -152,6 +160,10 @@ app.get("*", (req, res) =>{
     res.render("error");
 });
 
-app.listen(port, ()=> {
-    console.log(`Server is running at ${port} port`);
-});
+if (require.main === module) {
+    app.listen(port, ()=> {
+        console.log(`Server is running at ${port} port`);
+    });
+}
+
+module.exports = app;

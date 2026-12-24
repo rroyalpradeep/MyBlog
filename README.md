@@ -55,27 +55,37 @@ MyBlog/
 
 ## 📦 Installation & Setup
 
-1. **Clone the repository**
 ```bash
 git clone https://github.com/rroyalpradeep/MyBlog.git
-
-cd MyBlog/server
+cd MyBlog
 npm install
+node index.js
+```
 
-cd ../client
-npm install
+Open <http://localhost:8080/posts>.
 
-MONGO_URL=your_mongodb_connection_string
-JWT_SECRET=your_secret_key
-PORT=5000
+## Contact email configuration
 
-# In one terminal (for backend)
-cd server
-npm start
+Blog pages work without email settings; contact submissions return HTTP 503 until email is configured.
 
-# In another terminal (for frontend)
-cd client
-npm start
+Use your environment or deployment secret manager for:
+- `SMTP_USER`: authenticated Gmail address.
+- `SMTP_PASS`: a newly generated Gmail app password or SMTP credential; never commit it.
+- `SMTP_TO` (optional): contact-message destination; defaults to `SMTP_USER`.
+
+For local development with Node.js 20.6+:
+
+```bash
+cp .env.example .env
+# Edit .env privately and supply your own newly rotated credentials.
+node --env-file=.env index.js
+```
+
+The contact form uses the configured account as the sender and the visitor's email as Reply-To. Do not expose real credentials in screenshots, logs, code, or Git. If credentials were previously committed, revoke and rotate them; removing them from the current source does not remove them from Git history.
+
+Run `npm test` (Node.js 20+) for the contact-route regression tests. They mock SMTP and never send real email.
+
+---
 
 🔐 Authentication
 User passwords are hashed using bcrypt
